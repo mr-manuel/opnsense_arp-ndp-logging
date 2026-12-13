@@ -4,6 +4,22 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.0.6] - unreleased
+
+### Changed
+
+- Transition release: the plugin moved to
+  [opnsense-plugins-mr-manuel](https://github.com/mr-manuel/opnsense-plugins-mr-manuel).
+  Installing this version switches the firewall to the shared `mr-manuel`
+  pkg repository and removes the old `mr-manuel_arp-ndp-logging` repository.
+  The next firmware update check then offers version 0.1.0 from there.
+
+### Fixed
+
+- Fresh install left the plugin without settings ("Option [] not in
+  list" on migration, template error): the default of "Protocols" was
+  the label instead of the option value.
+
 ## [0.0.5] - 2026-08-14
 
 ### Added

@@ -22,13 +22,25 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      # The version comes from the tag. It is handed to the VM as a file
+      # (.plugin-version), because the workspace is synced into the VM.
       - name: Determine plugin version
-        id: version
         run: |
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+            version="${GITHUB_REF_NAME#v}"
           else
-            echo "version=0.0.0-dev" >> "$GITHUB_OUTPUT"
+            version="0.0.0-dev"
+          fi
+          echo "Plugin version ${version}"
+          echo "${version}" > .plugin-version
+
+      # The migration script must carry the real public key of the new
+      # repository, never the placeholder.
+      - name: Check migration script
+        run: |
+          if grep -q "NEW_REPO_PUBKEY_PLACEHOLDER" +POST_INSTALL.post; then
+            echo "::error::+POST_INSTALL.post still contains the public key placeholder"
+            exit 1
           fi
 
       # Building requires FreeBSD's own make (bmake), pkg(8) and tar/sed/gzip
@@ -36,33 +48,112 @@ jobs:
       # hosted runners are Linux/Windows/macOS, so the build -- and the repo
       # signing, which needs the real pkg(8) -- both happen inside a FreeBSD
       # VM rather than on the Ubuntu host.
-      - name: Build and sign package in FreeBSD VM
-        id: build
-        uses: vmactions/freebsd-vm@v1
-        with:
-          release: "14.2"
-          usesh: true
-          copyback: true
-          envs: "PKG_REPO_PRIVATE_KEY"
-          prepare: |
-            pkg install -y git openssl
-          run: |
-            set -e
-            git config --global --add safe.directory "${GITHUB_WORKSPACE}"
-            cd "${GITHUB_WORKSPACE}"
-            make PLUGIN_VERSION="${{ steps.version.outputs.version }}" package
-            ls -la work/pkg
+      #
+      # cross-platform-actions is used instead of vmactions/freebsd-vm,
+      # whose image downloads (anyvm-org/freebsd-builder) failed with
+      # "618 jwt-not-provided" for every file in December 2026.
+      #
+      # The newest FreeBSD 14.x image of the builder is resolved first. The
+      # plugin is built with PLUGIN_NO_ABI, so the minor version does not
+      # matter. Starting the VM (image download) is retried up to 3 times;
+      # the build itself runs in a separate step, so a real build error is
+      # not retried.
+      - name: Resolve newest FreeBSD 14.x image
+        id: freebsd
+        env:
+          FREEBSD_MAJOR: "14"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          version=$(curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" \
+              https://api.github.com/repos/cross-platform-actions/freebsd-builder/releases/latest \
+            | jq -r '.assets[].name' \
+            | sed -n "s/^freebsd-\(${FREEBSD_MAJOR}\.[0-9][0-9]*\)-x86-64\.qcow2$/\1/p" \
+            | sort -t. -k2,2n | tail -1)
+          if [ -z "${version}" ]; then
+            echo "::error::No FreeBSD ${FREEBSD_MAJOR}.x image found"
+            exit 1
+          fi
+          echo "Using FreeBSD ${version}"
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
 
-            if [ -n "${PKG_REPO_PRIVATE_KEY}" ]; then
-              echo "${PKG_REPO_PRIVATE_KEY}" > /tmp/repo.key
-              chmod 600 /tmp/repo.key
-              openssl rsa -in /tmp/repo.key -pubout -out work/pkg/mr-manuel_arp-ndp-logging.pub
-              pkg repo work/pkg /tmp/repo.key
-              rm -f /tmp/repo.key
-              cp repo-conf/mr-manuel_arp-ndp-logging.conf work/pkg/mr-manuel_arp-ndp-logging.conf
-            else
-              echo "PKG_REPO_PRIVATE_KEY not set, skipping repo signing (fine for a workflow_dispatch smoke test)"
-            fi
+      - name: Start FreeBSD VM (attempt 1)
+        id: vm1
+        continue-on-error: true
+        uses: cross-platform-actions/action@v1.8.0
+        with:
+          operating_system: freebsd
+          version: ${{ steps.freebsd.outputs.version }}
+          environment_variables: PKG_REPO_PRIVATE_KEY
+
+      - name: Wait before retry 1
+        if: steps.vm1.outcome == 'failure'
+        run: sleep 30
+
+      - name: Start FreeBSD VM (attempt 2)
+        id: vm2
+        if: steps.vm1.outcome == 'failure'
+        continue-on-error: true
+        uses: cross-platform-actions/action@v1.8.0
+        with:
+          operating_system: freebsd
+          version: ${{ steps.freebsd.outputs.version }}
+          environment_variables: PKG_REPO_PRIVATE_KEY
+
+      - name: Wait before retry 2
+        if: steps.vm2.outcome == 'failure'
+        run: sleep 30
+
+      - name: Start FreeBSD VM (attempt 3)
+        id: vm3
+        if: steps.vm2.outcome == 'failure'
+        continue-on-error: true
+        uses: cross-platform-actions/action@v1.8.0
+        with:
+          operating_system: freebsd
+          version: ${{ steps.freebsd.outputs.version }}
+          environment_variables: PKG_REPO_PRIVATE_KEY
+
+      - name: Wait before retry 3
+        if: steps.vm3.outcome == 'failure'
+        run: sleep 30
+
+      - name: Start FreeBSD VM (attempt 4)
+        id: vm4
+        if: steps.vm3.outcome == 'failure'
+        continue-on-error: true
+        uses: cross-platform-actions/action@v1.8.0
+        with:
+          operating_system: freebsd
+          version: ${{ steps.freebsd.outputs.version }}
+          environment_variables: PKG_REPO_PRIVATE_KEY
+
+      - name: Fail if the FreeBSD VM could not be started
+        if: steps.vm4.outcome == 'failure'
+        run: |
+          echo "::error::FreeBSD VM could not be started after 4 attempts"
+          exit 1
+
+      # Files are synced into the VM before and back to the runner after
+      # this step (work/pkg included). PKG_REPO_PRIVATE_KEY is forwarded via
+      # environment_variables of the start step.
+      - name: Build and sign package in FreeBSD VM
+        shell: cpa.sh {0}
+        run: sh .github/scripts/build-pkg-repo.sh
+
+      # Same check as before publishing, here already so a "Run workflow"
+      # smoke test shows whether the secret still holds the published key.
+      - name: Compare signing key with the published key
+        if: env.PKG_REPO_PRIVATE_KEY != ''
+        run: |
+          set -e
+          curl -fsSL -o published.pub https://mr-manuel.github.io/opnsense_arp-ndp-logging/mr-manuel_arp-ndp-logging.pub
+          sha256sum published.pub work/pkg/mr-manuel_arp-ndp-logging.pub
+          if ! cmp -s published.pub work/pkg/mr-manuel_arp-ndp-logging.pub; then
+            echo "::error::Signing key differs from the published key, installed firewalls would reject this repo"
+            exit 1
+          fi
+          echo "Signing key matches the published key"
 
       - name: Upload package artifact
         uses: actions/upload-artifact@v7
@@ -88,6 +179,20 @@ jobs:
         with:
           name: pkg-build
           path: pkg-repo
+
+      # Installed firewalls only trust the public key they already have. A
+      # repo signed with any other key would break their updates, so refuse
+      # to publish unless the key matches the one currently on Pages.
+      - name: Check repository is signed with the published key
+        run: |
+          set -e
+          test -f pkg-repo/mr-manuel_arp-ndp-logging.pub || { echo "::error::Unsigned build, refusing to publish (PKG_REPO_PRIVATE_KEY missing?)"; exit 1; }
+          curl -fsSL -o published.pub https://mr-manuel.github.io/opnsense_arp-ndp-logging/mr-manuel_arp-ndp-logging.pub
+          if ! cmp -s published.pub pkg-repo/mr-manuel_arp-ndp-logging.pub; then
+            echo "::error::Signing key differs from the published key, installed firewalls would reject this repo"
+            exit 1
+          fi
+          echo "Signing key matches the published key"
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5

@@ -1,0 +1,34 @@
+# Migration to the shared mr-manuel pkg repository
+# (https://github.com/mr-manuel/opnsense-plugins-mr-manuel). Writes its repo
+# config and public key, then removes this plugin's old repo. The files are
+# written here on purpose and are not package files: pkg would delete
+# package files again on the upgrade to the next version.
+REPOSDIR=/usr/local/etc/pkg/repos
+mkdir -p ${REPOSDIR}
+cat > ${REPOSDIR}/mr-manuel.conf <<'MRMANUELCONF'
+mr-manuel: {
+  url: "https://mr-manuel.github.io/opnsense-plugins-mr-manuel/",
+  enabled: yes,
+  signature_type: "pubkey",
+  pubkey: "/usr/local/etc/pkg/repos/mr-manuel.pub",
+  priority: 0
+}
+MRMANUELCONF
+cat > ${REPOSDIR}/mr-manuel.pub <<'MRMANUELPUB'
+-----BEGIN PUBLIC KEY-----
+MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAn4i4qBTpFgYvCtGpt3tV
+4MFH1/z9BzBnyoLvZH+uEjNQhd4Ra9zpDSm4ahJzaDtGMgdCo5k4T9zoD9o80GYH
+3PtpgmcxK5tlikL6lwbCvS2oqMS8Pzmx+oqNN+ty/a3IFkp9nDndYPjvvoFdUw9b
+8890/EJh1HiYLrpBm4iy3Uy6hzGn6oL9JEGS3q29W4x8dthAVySwec8b1g6thWdI
+u5xaBJRvsjYgsnwpWRtPsVdsn+8xRoW0kAmti0+Wn04QNUkyR3+CBpTNkm5H+bpV
+SO+n2fsGzkSpNpRDHZ1hmXB9om6jNz5kMQsPHRQKS3qKSWNIgnSOWSrS9k9ytXrI
+sWXUQodX5Cb0qL3o48LGJOcQT3JK7Vdd8Z3A0BvtW2MwAENzy6N1y0ENwEexTwL4
+OIaJY3QiNWYmBtJuJRrDg7CV163HngFqqknibbs2hIUUVYl5UFLnsWKMM8tn3TBj
+EWDOfhsfnoZJfhORR7ngo0oU3zP76915iTemLcGPY/z8ZVeAeL8+qIv3LSB2vo5+
+xubga++BfaEU5DqlLRVODTdBDlJhV5FxU0dEsKrdgNAIms05tyKDTAdOdM6KwgsI
+GIGUGRg/zS0bubBWvLnpGCUZzE5Xs7J+4T2V+nxlDq16GIRhixIwLNVw1PjFOTmQ
+xcT2D3/fEwSY/s/s1MoX5WECAwEAAQ==
+-----END PUBLIC KEY-----
+MRMANUELPUB
+rm -f ${REPOSDIR}/mr-manuel_arp-ndp-logging.conf ${REPOSDIR}/mr-manuel_arp-ndp-logging.pub
+echo "Switched to the mr-manuel pkg repository, run a firmware update check to get the next version."

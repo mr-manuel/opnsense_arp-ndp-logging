@@ -1,5 +1,18 @@
 # ARP/NDP Logging - arpwatch alternative for OPNsense
 
+> [!IMPORTANT]
+> **This repository has moved** to
+> [mr-manuel/opnsense-plugins-mr-manuel](https://github.com/mr-manuel/opnsense-plugins-mr-manuel/tree/master/net-mgmt/arp-ndp-logging).
+> New versions (0.1.0 and later) are only published there.
+>
+> **Existing installations migrate automatically:** the firmware update to 0.0.6
+> switches the firewall to the new `mr-manuel` pkg repository and removes the old
+> one. Run the firmware update check once more afterwards to get 0.1.0.
+>
+> **New installations:** follow the
+> [install instructions of the new repository](https://github.com/mr-manuel/opnsense-plugins-mr-manuel#install)
+> instead of the ones below.
+
 An OPNsense plugin for ARP and NDP logging: it watches the firewall's ARP (IPv4) and
 NDP (IPv6 neighbor discovery) tables and logs new devices, MAC address changes, IP
 address changes, hostname changes and interface changes - the same idea as `arpwatch`,

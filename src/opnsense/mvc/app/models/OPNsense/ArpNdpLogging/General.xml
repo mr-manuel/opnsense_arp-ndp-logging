@@ -8,7 +8,7 @@
             <Required>Y</Required>
         </enabled>
         <protocols type="OptionField">
-            <Default>IPv4 and IPv6</Default>
+            <Default>all</Default>
             <Required>Y</Required>
             <OptionValues>
                 <opt1 value="all">IPv4 and IPv6</opt1>
